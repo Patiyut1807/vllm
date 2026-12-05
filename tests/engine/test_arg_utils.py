@@ -14,7 +14,9 @@ from vllm.config import (
     AttentionConfig,
     CacheConfig,
     CompilationConfig,
+    CUDAGraphMode,
     ModelConfig,
+    NetworkParallelConfig,
     config,
 )
 from vllm.engine.arg_utils import (
@@ -736,6 +738,55 @@ def test_data_parallel_coordinator_startup_timeout_flows_into_parallel_config():
     assert (
         config.parallel_config.data_parallel_coordinator_startup_timeout_seconds == 300
     )
+
+
+_NP_ARGS = {
+    "np_local_layers": "0:6",
+    "next_device": "127.0.0.1:29500",
+    "host_device": "[::1]:29501",
+}
+
+
+@pytest.mark.parametrize(
+    ("override", "match"),
+    [
+        ({"np_local_layers": None}, "'start:end'"),
+        ({"np_local_layers": "0-6"}, "'start:end'"),
+        ({"np_local_layers": "0:a"}, "'start:end'"),
+        ({"np_local_layers": "2:6"}, "'0:end'"),
+        ({"np_local_layers": "0:0"}, "'0:end'"),
+        ({"next_device": None}, "next_device"),
+        ({"host_device": "localhost"}, "host_device"),
+        ({"next_device": "localhost:65536"}, "next_device"),
+        ({"host_device": ":29501"}, "host_device"),
+        ({"host_device": "[::1]"}, "host_device"),
+    ],
+)
+def test_network_parallel_config_rejects_invalid(override, match):
+    with pytest.raises(ValueError, match=match):
+        NetworkParallelConfig(np_enable=True, **{**_NP_ARGS, **override})
+    # Disabled NP ignores its other fields.
+    NetworkParallelConfig(**{**_NP_ARGS, **override})
+
+
+def test_network_parallel_engine_config():
+    """NP flags reach the parallel config, force eager mode and one sequence
+    per batch, and must leave at least one layer to the remote workers."""
+    parser = EngineArgs.add_cli_args(FlexibleArgumentParser())
+    cli = ["--model", "facebook/opt-125m", "--max-num-seqs", "8", "--np-enable"]
+    for name, value in _NP_ARGS.items():
+        cli += [f"--{name.replace('_', '-')}", value]
+    args = parser.parse_args(cli)
+
+    config = EngineArgs.from_cli_args(args).create_engine_config()
+    assert config.parallel_config.network_parallel_config.local_layers == (0, 6)
+    assert config.model_config.enforce_eager
+    assert config.compilation_config.cudagraph_mode == CUDAGraphMode.NONE
+    assert config.scheduler_config.max_num_seqs == 1
+
+    args.np_local_layers = "0:12"  # opt-125m has 12 layers
+    with pytest.raises(ValueError, match="remote workers"):
+        EngineArgs.from_cli_args(args).create_engine_config()
 
 
 def test_prefix_cache_default():

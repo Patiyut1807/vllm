@@ -1734,6 +1734,8 @@ class VllmConfig:
 
             self.parallel_config.is_moe_model = self.model_config.is_moe
 
+        self.parallel_config.network_parallel_config.verify_with_vllm_config(self)
+
         if (
             self.model_config is not None
             and self.model_config.multimodal_config is not None
