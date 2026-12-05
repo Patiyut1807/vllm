@@ -51,6 +51,7 @@ def test_plan_split_prints_contiguous_ranges_and_routes(tmp_path):
     assert f"vllm serve '{model}'" in result.stdout
     assert "--np-local-layers 0:4 --next-device 127.0.0.1:29502" in result.stdout
     assert "--tensor-parallel-size 2 --pipeline-parallel-size 2" in result.stdout
+    assert "--no-enable-prefix-caching" in result.stdout
     assert "--np-local-layers 4:6 --listen 127.0.0.1:29502" in result.stdout
     assert "--next-device 127.0.0.1:29503" in result.stdout
     assert "--np-local-layers 6:8 --listen 127.0.0.1:29503" in result.stdout

@@ -300,6 +300,7 @@ def _plan_split(args: argparse.Namespace) -> int:
         "--enforce-eager",
         "--max-num-seqs",
         "1",
+        "--no-enable-prefix-caching",
     ]
     print("Estimated layer allocation from available memory budgets.")
     print(f"Host:\n{shlex.join(host)}")
