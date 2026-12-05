@@ -395,6 +395,9 @@ steps:
   depends_on:
     - image-build-cpu
   source_file_dependencies:
+    - np_core/
+    - np_worker/
+    - tests/np_worker
     - vllm/config/
     - vllm/distributed/
     - "!vllm/distributed/kv_transfer/"
@@ -419,6 +422,7 @@ steps:
   device: cpu-small
   working_dir: "/vllm-workspace/"
   commands:
+    - python -m pytest -v -s --confcutdir=tests/np_worker tests/np_worker
     # split the test to avoid interference
     - pytest -v -s -m 'cpu_test' tests/v1/core
     - pytest -v -s tests/v1/structured_output

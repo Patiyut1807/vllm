@@ -166,6 +166,8 @@ CHECK_STRINGS = {
             "normalised by `patch_rope_parameters` in "
             "vllm/transformers_utils/config.py."
         ),
+        # The standalone loader normalizes raw checkpoint configs itself.
+        allowed_files={"np_worker/model_shard.py"},
     ),
     # Platform.__getattr__ forwards this to torch.cuda.mem_get_info.
     "current_platform.mem_get_info": ForbiddenString(
