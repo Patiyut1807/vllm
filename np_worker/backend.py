@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+import logging
 from pathlib import Path
 from typing import Protocol
 
@@ -9,6 +10,8 @@ from torch import Tensor
 
 from .kv_cache import RequestKV
 from .model_shard import ModelShard
+
+logger = logging.getLogger(__name__)
 
 
 class WorkerBackend(Protocol):
@@ -84,4 +87,10 @@ class TorchBackend:
         return result
 
     def clear_kv(self, req_id: int) -> None:
-        self._cache.pop(req_id, None)
+        cache = self._cache.pop(req_id, None)
+        logger.debug(
+            "Cleared KV request %d: removed=%s, active_requests=%d",
+            req_id,
+            cache is not None,
+            len(self._cache),
+        )

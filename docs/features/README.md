@@ -1,5 +1,6 @@
 # Features
 
+- [Network Parallelism validation](../usage/network_parallelism.md)
 - [Standalone Network Parallel Worker](network_parallel_worker.md)
 
 ## KV Cache Offloading
