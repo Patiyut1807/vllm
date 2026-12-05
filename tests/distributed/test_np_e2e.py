@@ -149,6 +149,8 @@ def test_np_loopback_greedy_parity_and_kv_cleanup(checkpoint, worker):
     if current_platform.is_cuda():
         serve_args += ["--attention-backend", "TRITON_ATTN"]
     env = {"VLLM_CPU_KVCACHE_SPACE": "1", "OMP_NUM_THREADS": "2"}
+    if current_platform.is_cpu():
+        env["TORCH_COMPILE_DISABLE"] = "1"
     with RemoteOpenAIServer(str(checkpoint), serve_args, env_dict=env) as server:
         baseline = [
             _complete(server.url_for("v1/completions"), prompt, args, logprobs=-1)

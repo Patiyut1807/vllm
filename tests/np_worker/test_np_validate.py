@@ -6,6 +6,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -15,8 +16,9 @@ from scripts import np_validate
 
 
 def run_cli(*args):
+    script = Path(np_validate.__file__)
     return subprocess.run(
-        [sys.executable, "-m", "scripts.np_validate", *args],
+        [sys.executable, str(script), *args],
         capture_output=True,
         text=True,
         timeout=30,
