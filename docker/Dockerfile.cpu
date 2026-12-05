@@ -449,6 +449,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install dist/*.whl
 
 ADD ./tests/ ./tests/
+ADD ./np_core/ ./np_core/
+ADD ./np_worker/ ./np_worker/
 ADD ./examples/ ./examples/
 ADD ./benchmarks/ ./benchmarks/
 ADD ./vllm/collect_env.py .

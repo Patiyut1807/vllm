@@ -1,5 +1,7 @@
 # Features
 
+- [Standalone Network Parallel Worker](network_parallel_worker.md)
+
 ## KV Cache Offloading
 
 - [UMBPStoreConnector](umbp_store_connector_usage.md)
