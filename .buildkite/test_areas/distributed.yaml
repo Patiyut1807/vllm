@@ -12,6 +12,7 @@ steps:
   source_file_dependencies:
   - np_core
   - np_worker
+  - pyproject.toml
   - scripts/np_validate.py
   - vllm/distributed
   - vllm/v1/attention/ops/cp_common.py
