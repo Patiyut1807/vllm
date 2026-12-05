@@ -46,6 +46,7 @@ from vllm.distributed.aux_output_connector.worker import (
     AuxOutputWorkerConnector,
     get_aux_output_connector,
 )
+from vllm.distributed.network_parallel import maybe_build_np_manager
 from vllm.distributed.parallel_state import (
     get_dcp_group,
     get_pp_group,
@@ -362,6 +363,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
                 num_speculative_steps=self.num_speculative_steps,
                 device=self.device,
             )
+        self.np_manager = maybe_build_np_manager(self.vllm_config)
 
         # Samplers and decode_query_len created in load_model() after
         # model_state exists (num_new_sampled_tokens_per_step from ModelState).
@@ -1299,6 +1301,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
         preempted_req_ids = scheduler_output.preempted_req_ids
         if preempted_req_ids:
             finished_req_ids = finished_req_ids.union(preempted_req_ids)
+        if self.np_manager is not None and finished_req_ids:
+            self.np_manager.on_requests_finished(finished_req_ids)
         # Sorted so every TP rank frees request slots in the same order.
         # Features like batch-sharded sampling derive rank request ownership
         # from the slot index.
@@ -2225,6 +2229,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
                 skip_compiled=skip_compiled,
                 is_padding=input_batch.is_padding,
             ):
+                if self.np_manager is not None:
+                    self.np_manager.bind_forward_context(input_batch.req_ids, dummy_run)
                 self.kv_connector.pre_forward(
                     scheduler_output, input_batch, attn_metadata=attn_metadata
                 )
@@ -2590,6 +2596,8 @@ class GPUModelRunner(LoRAModelRunnerMixin):
             BreakableCUDAGraphWrapper.clear_all_graphs()
         if self.aux_output_connector is not None:
             self.aux_output_connector.close()
+        if self.np_manager is not None:
+            self.np_manager.shutdown()
         set_offloader(None)
         self.cudagraph_manager = None
         self.fast_prefill = None

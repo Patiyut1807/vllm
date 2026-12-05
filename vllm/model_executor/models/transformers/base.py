@@ -43,8 +43,10 @@ from transformers.conversion_mapping import (
 from transformers.core_model_loading import rename_source_key
 
 from vllm.compilation.decorators import DynamicArgDims, support_torch_compile
+from vllm.config.network_parallel import get_np_local_layers
 from vllm.config.utils import getattr_iter
 from vllm.distributed import get_pp_group, get_tp_group
+from vllm.distributed.network_parallel import maybe_build_np_stage
 from vllm.distributed.utils import get_pp_indices
 from vllm.forward_context import set_forward_context
 from vllm.logger import init_logger
@@ -312,6 +314,13 @@ class Base(
             ["hidden_states"], self.text_config.hidden_size
         )
 
+        self.np_stage = maybe_build_np_stage(
+            vllm_config, self.text_config.num_hidden_layers
+        )
+        self._np_positions: torch.Tensor | None = None
+        if self.np_stage is not None and (layers := self._decoder_layers):
+            layers[self.end_layer - 1].register_forward_hook(self._run_np_stage)
+
     def _patch_config(self):
         """Patch the config to ensure that the model is created correctly:
 
@@ -506,7 +515,10 @@ class Base(
 
     def pipeline_parallel(self):
         """Apply the model's pipeline parallelization plan."""
-        if self.pp_group.world_size <= 1:
+        if (
+            self.pp_group.world_size <= 1
+            and get_np_local_layers(self.text_config.num_hidden_layers) is None
+        ):
             return
 
         module, names = self._pp_split
@@ -994,6 +1006,16 @@ class Base(
     def embed_input_ids(self, input_ids: torch.Tensor) -> torch.Tensor:
         return self.model.get_input_embeddings()(input_ids)
 
+    def _run_np_stage(self, module, args, output):
+        if self.np_stage is None or self._np_positions is None:
+            return output
+        is_tuple = isinstance(output, tuple)
+        hidden_states = output[0] if is_tuple else output
+        out_h, out_r = self.np_stage(hidden_states, None, self._np_positions)
+        if out_r is not None:
+            out_h = out_h + out_r
+        return (out_h, *output[1:]) if is_tuple else out_h
+
     def forward(
         self,
         input_ids: torch.Tensor | None,
@@ -1031,14 +1053,19 @@ class Base(
             input_ids = None
 
         self._aux_hidden_states.clear()
-        outputs = self.model(
-            input_ids=input_ids,
-            inputs_embeds=inputs_embeds,
-            use_cache=False,
-            position_ids=positions,
-            return_dict=False,
-            **kwargs,
-        )
+        if self.np_stage is not None:
+            self._np_positions = positions
+        try:
+            outputs = self.model(
+                input_ids=input_ids,
+                inputs_embeds=inputs_embeds,
+                use_cache=False,
+                position_ids=positions,
+                return_dict=False,
+                **kwargs,
+            )
+        finally:
+            self._np_positions = None
         # Unset so modules which call the layers directly (e.g. MTP) skip the hook
         self._intermediate_hidden_states = None
 

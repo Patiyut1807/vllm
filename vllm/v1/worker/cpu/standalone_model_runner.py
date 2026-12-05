@@ -14,6 +14,7 @@ import vllm.envs as envs
 from vllm.compilation.wrapper import compile_model_with_stock_torch
 from vllm.config import VllmConfig
 from vllm.config.compilation import CompilationMode
+from vllm.distributed.network_parallel import maybe_build_np_manager
 from vllm.distributed.parallel_state import get_pp_group
 from vllm.forward_context import BatchDescriptor, set_forward_context
 from vllm.logger import init_logger
@@ -199,6 +200,7 @@ class StandaloneCPUModelRunner(LoRAModelRunnerMixin):
                 max_num_reqs=self.max_num_reqs,
                 device=device,
             )
+        self.np_manager = maybe_build_np_manager(self.vllm_config)
 
         # Created in load_model() after the model state is available.
         self.sampler: CPUSampler | None = None
@@ -620,6 +622,8 @@ class StandaloneCPUModelRunner(LoRAModelRunnerMixin):
         preempted_req_ids = scheduler_output.preempted_req_ids
         if preempted_req_ids:
             finished_req_ids = finished_req_ids.union(preempted_req_ids)
+        if self.np_manager is not None and finished_req_ids:
+            self.np_manager.on_requests_finished(finished_req_ids)
         # Sorted so every TP rank frees request slots in the same order.
         # Features like batch-sharded sampling derive rank request ownership
         # from the slot index.
@@ -1153,6 +1157,8 @@ class StandaloneCPUModelRunner(LoRAModelRunnerMixin):
             skip_compiled=skip_compiled,
             is_padding=input_batch.is_padding,
         ):
+            if self.np_manager is not None:
+                self.np_manager.bind_forward_context(input_batch.req_ids, dummy_run)
             self.kv_connector.pre_forward(scheduler_output, input_batch)
             model_output = self.model(**model_inputs)
         self.kv_connector.finish_forward()
@@ -1319,6 +1325,8 @@ class StandaloneCPUModelRunner(LoRAModelRunnerMixin):
     def shutdown(self) -> None:
         """Release CPU tensors (model weights, KV caches, workspace) so that
         memory is reclaimable when running in the same process."""
+        if self.np_manager is not None:
+            self.np_manager.shutdown()
         set_offloader(None)
         self.fast_prefill = None
         if self.pooling_runner is not None:
