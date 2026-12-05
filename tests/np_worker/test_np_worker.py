@@ -3,6 +3,7 @@
 
 import json
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,7 +11,6 @@ from threading import Event
 
 import pytest
 import torch
-from np_core import NPTransport
 from safetensors.torch import save_file
 from transformers import (
     LlamaConfig,
@@ -21,7 +21,9 @@ from transformers import (
     Qwen3ForCausalLM,
 )
 
+from np_core import NPTransport
 from np_worker import model_shard
+from np_worker.__main__ import main
 from np_worker.backend import TorchBackend
 from np_worker.server import serve
 
@@ -231,3 +233,22 @@ def test_workers_chain_forward_clear_and_reconnect(tmp_path):
     for worker in (first, last):
         with pytest.raises(ValueError, match="missing a prefix"):
             worker.forward(req_id, 3, hidden[3:], None)
+
+
+def test_missing_mlx_fails_with_install_hint(tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(sys.modules, "mlx", None)
+    monkeypatch.delitem(sys.modules, "np_worker.mlx_backend", raising=False)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "np_worker",
+            *("--model", str(tmp_path), "--backend", "mlx"),
+            *("--np-local-layers", "0:1", "--listen", "127.0.0.1:0"),
+            *("--host-device", "127.0.0.1:1"),
+        ],
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 1
+    assert "uv pip install mlx" in capsys.readouterr().err

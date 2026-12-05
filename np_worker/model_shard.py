@@ -4,7 +4,7 @@
 import json
 import logging
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import torch
@@ -22,24 +22,56 @@ DTYPES = {
 ARCHITECTURES = {"LlamaForCausalLM", "Qwen2ForCausalLM", "Qwen3ForCausalLM"}
 
 
-def _read_weights(
-    path: Path, expected: dict[str, torch.Size]
-) -> Iterator[tuple[str, Tensor]]:
+def load_config(path: Path, start: int, end: int) -> tuple[dict, str]:
+    """Read and validate `config.json` for decoder layers `[start, end)`."""
+    config = json.loads((path / "config.json").read_text())
+    config["rope_parameters"] = (
+        config.get("rope_parameters") or config.get("rope_scaling") or {}
+    )
+    architecture = next(
+        (name for name in config.get("architectures", []) if name in ARCHITECTURES),
+        None,
+    )
+    if architecture is None:
+        raise ValueError(f"Unsupported architectures: {config.get('architectures')}")
+    if not 0 <= start < end <= config["num_hidden_layers"]:
+        raise ValueError(
+            f"Layer slice {start}:{end} is outside 0:{config['num_hidden_layers']}"
+        )
+    if config.get("hidden_act", "silu") != "silu":
+        raise ValueError("The worker requires a SiLU MLP")
+    if "sliding_attention" in (config.get("layer_types") or [])[start:end] or (
+        not config.get("layer_types")
+        and config.get("use_sliding_window")
+        and end > config.get("max_window_layers", 0)
+    ):
+        raise ValueError("Sliding-window layers are unsupported")
+    return config, architecture
+
+
+def shard_files(path: Path, names: Iterable[str]) -> dict[str, list[str]]:
+    """Group checkpoint tensor names by the safetensors file that holds them."""
     index = path / "model.safetensors.index.json"
     shards: dict[str, list[str]] = defaultdict(list)
     if index.is_file():
         weight_map = json.loads(index.read_text())["weight_map"]
-        for name in expected:
+        for name in names:
             if name not in weight_map:
                 raise ValueError(f"Checkpoint is missing {name}")
             shards[weight_map[name]].append(name)
     else:
-        shards["model.safetensors"] = list(expected)
-
-    for filename, names in shards.items():
+        shards["model.safetensors"] = list(names)
+    for filename in shards:
         # HF snapshots may symlink these shard basenames to the local blob cache.
         if Path(filename).name != filename or not filename.endswith(".safetensors"):
             raise ValueError(f"Invalid safetensors shard filename: {filename!r}")
+    return shards
+
+
+def _read_weights(
+    path: Path, expected: dict[str, torch.Size]
+) -> Iterator[tuple[str, Tensor]]:
+    for filename, names in shard_files(path, expected).items():
         with safe_open(path / filename, framework="pt", device="cpu") as shard:
             keys = set(shard.keys())
             for name in names:
@@ -71,32 +103,9 @@ class ModelShard:
     def __init__(
         self, path: Path, start: int, end: int, device: torch.device, dtype: str
     ):
-        config = json.loads((path / "config.json").read_text())
-        config["rope_parameters"] = (
-            config.get("rope_parameters") or config.get("rope_scaling") or {}
-        )
-        architecture = next(
-            (name for name in config.get("architectures", []) if name in ARCHITECTURES),
-            None,
-        )
-        if architecture is None:
-            raise ValueError(
-                f"Unsupported architectures: {config.get('architectures')}"
-            )
-        if not 0 <= start < end <= config["num_hidden_layers"]:
-            raise ValueError(
-                f"Layer slice {start}:{end} is outside 0:{config['num_hidden_layers']}"
-            )
-        if config.get("quantization_config"):
+        config, architecture = load_config(path, start, end)
+        if config.get("quantization_config") or config.get("quantization"):
             raise ValueError("The torch worker requires an unquantized checkpoint")
-        if config.get("hidden_act", "silu") != "silu":
-            raise ValueError("The torch worker requires a SiLU MLP")
-        if "sliding_attention" in (config.get("layer_types") or [])[start:end] or (
-            not config.get("layer_types")
-            and config.get("use_sliding_window")
-            and end > config.get("max_window_layers", 0)
-        ):
-            raise ValueError("Sliding-window layers are unsupported")
 
         with torch.device("meta"):
             self.layers = nn.ModuleDict(

@@ -32,6 +32,34 @@ the compute dtype from the checkpoint. Use `--dtype float16`, `bfloat16`, or
 float16 and keeps the original wire dtype. The worker supports standard RoPE and
 Llama 3 RoPE scaling with full causal attention.
 
+## Apple Silicon MLX Backend
+
+On Apple Silicon Macs, `--backend mlx` runs the layer slice with
+[MLX](https://github.com/ml-explore/mlx) in unified memory instead of PyTorch
+MPS. Install it with `uv pip install mlx`. MLX is optional: only this backend
+imports it, and the worker exits with an installation hint when it is missing.
+
+```bash
+python -m np_worker \
+    --model /path/to/model \
+    --backend mlx \
+    --np-local-layers 40:80 \
+    --listen 192.168.1.20:29500 \
+    --host-device 192.168.1.10:29501 \
+    --mlx-cache-limit-gb 4
+```
+
+The MLX backend computes `bfloat16` natively, keeps the packet's wire dtype
+bit-exact, and also loads 4-bit and 8-bit checkpoints quantized by `mlx_lm`
+(the `quantization` entry in `config.json`, including per-layer overrides).
+Clearing a request's KV cache also releases MLX's buffer cache. Use
+`--mlx-cache-limit-gb` to cap that cache when the OS shares unified memory with
+the worker. `--device cpu` runs MLX on the CPU.
+
+To compare backends on a layer slice, run
+`python benchmarks/benchmark_np_worker_backends.py --model /path/to/model
+--np-local-layers 0:8 --backends torch mlx`.
+
 NP traffic uses unauthenticated, unencrypted TCP. Run the worker and host on an
 isolated network with only trusted peers, as described in the
 [security guide](../usage/security.md#inter-node-communication).
