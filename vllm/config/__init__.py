@@ -31,6 +31,7 @@ from vllm.config.model import (
     try_match_architecture_defaults,
 )
 from vllm.config.multimodal import MultiModalConfig
+from vllm.config.network_parallel import NetworkParallelConfig
 from vllm.config.observability import ObservabilityConfig
 from vllm.config.offload import (
     OffloadBackend,
@@ -116,6 +117,8 @@ __all__ = [
     "try_match_architecture_defaults",
     # From vllm.config.multimodal
     "MultiModalConfig",
+    # From vllm.config.network_parallel
+    "NetworkParallelConfig",
     # From vllm.config.observability
     "ObservabilityConfig",
     # From vllm.config.offload

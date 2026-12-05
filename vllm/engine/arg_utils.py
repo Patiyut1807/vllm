@@ -56,6 +56,7 @@ from vllm.config import (
     MambaConfig,
     ModelConfig,
     MultiModalConfig,
+    NetworkParallelConfig,
     ObservabilityConfig,
     OffloadConfig,
     ParallelConfig,
@@ -858,6 +859,11 @@ class EngineArgs:
     )
     enable_fault_tolerance: bool = ParallelConfig.enable_fault_tolerance
 
+    np_enable: bool = NetworkParallelConfig.np_enable
+    np_local_layers: str | None = NetworkParallelConfig.np_local_layers
+    next_device: str | None = NetworkParallelConfig.next_device
+    host_device: str | None = NetworkParallelConfig.host_device
+
     kv_offloading_size: float | None = CacheConfig.kv_offloading_size
     kv_offloading_backend: KVOffloadingBackend = CacheConfig.kv_offloading_backend
     tokens_only: bool = False
@@ -1393,6 +1399,17 @@ class EngineArgs:
         parallel_group.add_argument(
             "--fault-tolerance-config", **parallel_kwargs["fault_tolerance_config"]
         )
+
+        # Network parallel arguments
+        np_kwargs = get_kwargs(NetworkParallelConfig)
+        np_group = parser.add_argument_group(
+            title="NetworkParallelConfig",
+            description=NetworkParallelConfig.__doc__,
+        )
+        np_group.add_argument("--np-enable", **np_kwargs["np_enable"])
+        np_group.add_argument("--np-local-layers", **np_kwargs["np_local_layers"])
+        np_group.add_argument("--next-device", **np_kwargs["next_device"])
+        np_group.add_argument("--host-device", **np_kwargs["host_device"])
 
         # KV cache arguments
         cache_kwargs = get_kwargs(CacheConfig)
@@ -2683,6 +2700,12 @@ class EngineArgs:
             assigned_physical_gpu_ids=self._resolve_device_ids(),
             enable_fault_tolerance=self.enable_fault_tolerance,
             fault_tolerance_config=self.fault_tolerance_config,
+            network_parallel_config=NetworkParallelConfig(
+                np_enable=self.np_enable,
+                np_local_layers=self.np_local_layers,
+                next_device=self.next_device,
+                host_device=self.host_device,
+            ),
             numa_bind=self.numa_bind,
             numa_bind_nodes=self.numa_bind_nodes,
             numa_bind_cpus=self.numa_bind_cpus,
