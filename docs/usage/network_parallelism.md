@@ -51,8 +51,8 @@ python -m scripts.np_validate --mode preflight \
 ```
 
 Run the measurement on the PC. It reports median round-trip time and aggregate
-payload throughput in MB/s across both directions. The echo includes hidden
-states and residuals for decode and prefill, with no model computation.
+payload throughput in MB/s across both directions. The echo returns the
+original hidden-state and residual bytes for both decode and prefill shapes.
 
 ```bash
 python -m scripts.np_validate --mode preflight \

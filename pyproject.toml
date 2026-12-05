@@ -54,7 +54,7 @@ where = ["."]
 include = ["vllm*", "np_core*", "np_worker*"]
 
 [tool.ruff.lint.per-file-ignores]
-# `vllm` is the only installed package; everything else is standalone scripts
+# Allow standalone repository scripts outside the main vLLM package.
 "!vllm/**" = ["INP"]
 "vllm/third_party/**" = ["ALL"]
 "vllm/version.py" = ["F401"]
