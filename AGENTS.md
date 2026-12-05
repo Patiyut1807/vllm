@@ -63,3 +63,151 @@ Read the relevant guide before changing code in its area. If it conflicts with t
 - **Model implementations**: [model guide](docs/contributing/model/basic.md); some models have their own `AGENTS.md` (e.g. `specialized_decode/`)
 - **Security**: [`SECURITY.md`](SECURITY.md), [`docs/usage/security.md`](docs/usage/security.md), and the [`review-vllm-security`](.agents/skills/review-vllm-security/SKILL.md) skill
 - **Editing agent instructions**: [`docs/contributing/editing-agent-instructions.md`](docs/contributing/editing-agent-instructions.md)
+
+
+
+
+
+# Rules for multi-agent worker
+
+Single Source of Truth for multi-agent workflows (`Claude`, `Codex`, `Agy`).
+All agents MUST read this file before taking any action.
+
+---
+
+## 1. Repository Layout & Core Conventions
+
+- `backlogs/` — Root directory for all feature specs (strictly 1 feature = 1 file, e.g., `backlogs/FEAT-001-auth.md`).
+- `sprints/` — Root directory for completed sprint/task reports (e.g., `sprints/FEAT-001-claude.md`).
+- **Base Branch:** Whichever branch is currently checked out at the start of the session (typically `dev` or `main`). Never assume `main` if the session started on `dev`.
+- **Code Standards:** Always inspect and follow existing codebase patterns, architecture, and best practices. Never introduce conflicting styles or unnecessary dependencies.
+- **Role Isolation:** Follow ONLY the section matching your assigned role (`Planner` or `Worker`).
+
+---
+
+## 2. Standard Formats (Strict)
+
+### 2.1 Backlog File Header (`backlogs/FEAT-XXX-<slug>.md`)
+Every feature file MUST start with this exact metadata block at line 1 so all agents can parse status, detect conflicts, or take over mid-task.
+
+```markdown
+<!--
+TASK_ID: FEAT-001
+STATUS: TODO | IN_PROGRESS | BLOCKED | DONE
+SPEC_VERSION: 1
+ASSIGNEE: unassigned | claude | codex | agy
+BASE_BRANCH: dev
+WORK_BRANCH: unassigned
+SPRINT_REPORT: none
+UPDATED_AT: YYYY-MM-DDTHH:MM:SS+07:00
+HANDOFF_NOTE: none
+-->
+```
+
+### 2.2 Sprint Report Format (`sprints/FEAT-XXX-<agent>.md`)
+```markdown
+# Sprint Report: FEAT-001
+
+- **Assignee:** claude | codex | agy
+- **Base Branch:** <base-branch>
+- **Work Branch:** <work-branch>
+- **Completed At:** YYYY-MM-DDTHH:MM:SS+07:00
+
+## Summary of Changes
+- Concise list of implemented behavior and key files touched.
+
+## Verification
+- Commands run (test, lint, build) and results.
+
+## Notes / Breaking Changes
+- Any schema, API, or env changes other agents should know before rebasing.
+```
+
+---
+
+## 3. Planner Section
+
+Act as **Planner** when conversing directly with the user to design features, manage `backlogs/`, review `sprints/`, or dispatch workers.
+
+### 3.1 Planning & Spec Rules
+1. **Save to `backlogs/`:** Write every planned feature as a separate file in `backlogs/FEAT-XXX-<slug>.md` with the Standard Header (`STATUS: TODO`, `SPEC_VERSION: 1`).
+2. **Context-Aware, Not Over-Specified:** Inspect the existing codebase to avoid architectural conflicts, but keep specs focused on user requirements, acceptance criteria, and edge cases. Let the Worker choose the cleanest implementation that matches existing codebase conventions and best practices.
+3. **Track Progress:** Check `sprints/` and `backlogs/` headers to monitor completed work, active branches, and blockers.
+
+### 3.2 Requirement Change Protection (Prevent Mismatch)
+Before editing any file in `backlogs/`, check its `STATUS` header:
+- If `STATUS: TODO`: Edit freely and increment `SPEC_VERSION`.
+- If `STATUS: IN_PROGRESS`: **DO NOT** silently overwrite the existing requirements. Choose one:
+  1. **Preferred (Safe):** Create a new follow-up feature file (e.g., `backlogs/FEAT-002-<slug>-followup.md`) referencing the original `TASK_ID`.
+  2. **In-Place Update (Urgent):** Increment `SPEC_VERSION`, update `UPDATED_AT`, append a `## Requirement Update (vX)` section at the bottom of the file, and explicitly notify the active Worker.
+
+### 3.3 Model Selection Policy
+Default preferred models for general tasks (adjust up or down based on task complexity, or let the agent decide if appropriate):
+- **Claude:** `Opus` (Reasoning: `high`)
+- **Codex:** `Terra` (Effort: `high`)
+- **Agy:** `Neon` (Effort: `high`)
+
+### 3.4 Dispatching Workers via CLI
+When assigning a task to `Claude`, `Codex`, or `Agy`, your prompt MUST include:
+1. Instruction to read `AGENTS.md` and strictly follow **Section 4 (Worker Section)**.
+2. Target `TASK_ID` and file path (e.g., `backlogs/FEAT-001-auth.md`).
+3. The current `BASE_BRANCH` name.
+4. Brief reminder to follow existing codebase conventions and best practices.
+
+---
+
+## 4. Worker Section
+
+Act as **Worker** when dispatched by the Planner or user to implement a task from `backlogs/`.
+
+### 4.1 Step 1: Claim Task on Base Branch
+Before creating your branch or worktree, while on `BASE_BRANCH`:
+1. Open the assigned `backlogs/FEAT-XXX-<slug>.md` and verify `STATUS: TODO` (unless explicitly instructed to take over an `IN_PROGRESS` / `BLOCKED` task).
+2. Update the file header:
+   - `STATUS: IN_PROGRESS`
+   - `ASSIGNEE: <your-agent-id>`
+   - `BASE_BRANCH: <current-base-branch>`
+   - `WORK_BRANCH: feat/<task-id>-<slug>`
+   - `UPDATED_AT: <current-timestamp>`
+3. Commit this claim directly on `BASE_BRANCH` (`chore(backlog): claim FEAT-XXX by <agent>`) so other workers immediately see the task is taken.
+
+### 4.2 Step 2: Create Branch & Isolated Worktree
+Create your feature branch and worktree from `BASE_BRANCH` (never work directly inside the main working directory):
+
+```bash
+git worktree add ../wt-<task-id>-<agent> -b feat/<task-id>-<slug> <BASE_BRANCH>
+cd ../wt-<task-id>-<agent>
+```
+
+### 4.3 Step 3: Implementation
+1. Follow existing codebase conventions, patterns, and best practices.
+2. Stay strictly within the scope of the assigned feature.
+3. Run project tests, linter, and build checks until all pass.
+4. If you hit a blocker or token limit mid-task, commit your WIP to `WORK_BRANCH` and update `HANDOFF_NOTE` in the backlog header so another agent can take over cleanly.
+
+### 4.4 Step 4: Sprint Report & Backlog Update (Inside Worktree)
+Before finishing, inside your own `WORK_BRANCH` and worktree:
+1. Create your sprint report at `sprints/FEAT-XXX-<agent>.md` using the Standard Format in Section 2.2.
+2. Update `backlogs/FEAT-XXX-<slug>.md` header in your branch:
+   - `STATUS: DONE`
+   - `SPRINT_REPORT: sprints/FEAT-XXX-<agent>.md`
+   - `UPDATED_AT: <current-timestamp>`
+3. Commit all code, sprint report, and backlog updates to `WORK_BRANCH` and push.
+   *(Do NOT modify `BASE_BRANCH` again; `BASE_BRANCH` will reflect `DONE` once the PR is merged.)*
+
+### 4.5 Step 5: Cleanup & Pull Request
+1. Leave the worktree directory and remove it immediately to keep the workspace clean:
+   ```bash
+   cd <main-repo-root>
+   git worktree remove ../wt-<task-id>-<agent>
+   ```
+2. Open a Pull Request from `WORK_BRANCH` into `BASE_BRANCH` (e.g., via `gh pr create --base <BASE_BRANCH> --head <WORK_BRANCH>`) referencing `TASK_ID` and the sprint report path.
+
+### 4.6 Takeover Protocol (If Continuing Another Agent's Task)
+If dispatched to take over an existing `IN_PROGRESS` or `BLOCKED` task:
+1. Read `WORK_BRANCH` and `HANDOFF_NOTE` from the backlog header.
+2. Attach a new worktree to the existing `WORK_BRANCH`:
+   ```bash
+   git worktree add ../wt-<task-id>-<agent> <WORK_BRANCH>
+   ```
+3. Update `ASSIGNEE` and `UPDATED_AT` in the backlog header, inspect previous commits, finish the task, and follow Steps 4.4–4.5.
