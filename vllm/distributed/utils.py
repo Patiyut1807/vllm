@@ -232,7 +232,15 @@ def get_pp_indices(
     across the middle partitions. The first and last partitions are excluded
     because they contain the input and output embeddings respectively and we
     are attempting to reduce maximum memory consumption across partitions.
+
+    With network parallelism, only this host's local layers are partitioned.
     """
+    from vllm.config.network_parallel import get_np_local_layers
+
+    if (np_layers := get_np_local_layers(num_hidden_layers)) is not None:
+        np_start, np_end = np_layers
+        start, end = get_pp_indices(np_end - np_start, pp_rank, pp_size)
+        return np_start + start, np_start + end
     if pp_size == 1:
         # VLLM_PP_LAYER_PARTITION partitions the pipeline; a single-stage
         # model, such as a draft model under PP, holds every layer.

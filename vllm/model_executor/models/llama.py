@@ -35,6 +35,7 @@ from transformers import LlamaConfig
 from vllm.compilation.decorators import support_torch_compile
 from vllm.config import CacheConfig, VllmConfig
 from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
+from vllm.distributed.network_parallel import maybe_build_np_stage
 from vllm.model_executor.layers.activation import SiluAndMul
 from vllm.model_executor.layers.attention import (
     Attention,
@@ -395,6 +396,7 @@ class LlamaModel(nn.Module, EagleModelMixin):
             self.norm = RMSNorm(config.hidden_size, eps=config.rms_norm_eps)
         else:
             self.norm = PPMissingLayer()
+        self.np_stage = maybe_build_np_stage(vllm_config, config.num_hidden_layers)
 
         self.make_empty_intermediate_tensors = make_empty_intermediate_tensors_factory(
             ["hidden_states", "residual"], config.hidden_size
@@ -446,6 +448,9 @@ class LlamaModel(nn.Module, EagleModelMixin):
                     **self.pack_local_aux_hidden_states(aux_hidden_states),
                 }
             )
+
+        if self.np_stage is not None:
+            hidden_states, residual = self.np_stage(hidden_states, residual, positions)
 
         hidden_states, _ = self.norm(hidden_states, residual)
 

@@ -4,8 +4,91 @@
 import os
 
 import pytest
+import torch
 
+from vllm.config import (
+    ModelConfig,
+    NetworkParallelConfig,
+    ParallelConfig,
+    VllmConfig,
+    set_current_vllm_config,
+)
 from vllm.distributed.utils import get_pp_indices
+from vllm.model_executor.models.utils import (
+    AutoWeightsLoader,
+    PPMissingLayer,
+    make_layers,
+)
+
+
+def _np_vllm_config(np_local_layers: str | None) -> VllmConfig:
+    """An 80-layer model served with NP holding `np_local_layers`."""
+    return VllmConfig(
+        model_config=ModelConfig(
+            "facebook/opt-125m", hf_overrides={"num_hidden_layers": 80}
+        ),
+        parallel_config=ParallelConfig(
+            network_parallel_config=NetworkParallelConfig(
+                np_enable=np_local_layers is not None,
+                np_local_layers=np_local_layers,
+                next_device="127.0.0.1:29500",
+                host_device="127.0.0.1:29501",
+            )
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("np_local_layers", "pp_size", "partition", "goldens"),
+    [
+        (None, 1, None, [(0, 80)]),
+        (None, 2, None, [(0, 40), (40, 80)]),
+        ("0:40", 1, None, [(0, 40)]),
+        ("0:40", 2, None, [(0, 20), (20, 40)]),
+        # VLLM_PP_LAYER_PARTITION splits the host's local layers only.
+        ("0:40", 2, "10,30", [(0, 10), (10, 40)]),
+    ],
+)
+def test_network_parallel_partition(
+    monkeypatch: pytest.MonkeyPatch, np_local_layers, pp_size, partition, goldens
+):
+    if partition is not None:
+        monkeypatch.setenv("VLLM_PP_LAYER_PARTITION", partition)
+    with set_current_vllm_config(_np_vllm_config(np_local_layers)):
+        assert [get_pp_indices(80, r, pp_size) for r in range(pp_size)] == goldens
+        # Stacks of another depth (draft or auxiliary models) are not sliced.
+        assert get_pp_indices(6, 0, 1) == (0, 6)
+
+
+def test_network_parallel_partition_rejects_full_model_split(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("VLLM_PP_LAYER_PARTITION", "40,40")
+    with (
+        set_current_vllm_config(_np_vllm_config("0:40")),
+        pytest.raises(ValueError, match="num_hidden_layers=40"),
+    ):
+        get_pp_indices(80, 0, 2)
+
+
+def test_network_parallel_make_layers_skips_remote_weights(dist_init):
+    """Remote layers are `PPMissingLayer`s: no parameters, weights skipped."""
+    with set_current_vllm_config(_np_vllm_config("0:40")):
+        start, end, layers = make_layers(
+            80, lambda prefix: torch.nn.Linear(2, 2, bias=False), "layers"
+        )
+    assert (start, end) == (0, 40)
+    assert [isinstance(layer, PPMissingLayer) for layer in layers] == [False] * 40 + [
+        True
+    ] * 40
+    assert sum(p.numel() for p in layers.parameters()) == 40 * 4
+
+    model = torch.nn.Module()
+    model.layers = layers
+    weights = [(f"layers.{i}.weight", torch.full((2, 2), float(i))) for i in range(80)]
+    loaded = AutoWeightsLoader(model).load_weights(weights)
+    assert loaded == {f"layers.{i}.weight" for i in range(40)}
+    assert torch.equal(layers[39].weight, torch.full((2, 2), 39.0))
 
 
 def test_custom_layer_partition(monkeypatch: pytest.MonkeyPatch):

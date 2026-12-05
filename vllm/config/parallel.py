@@ -15,6 +15,7 @@ from torch.distributed import ProcessGroup, ReduceOp, Store
 
 import vllm.envs as envs
 from vllm.config.fault_tolerance import FaultToleranceConfig
+from vllm.config.network_parallel import NetworkParallelConfig
 from vllm.config.utils import CompileFactors, config, get_compile_factors
 from vllm.distributed.utils import cpu_all_reduce_
 from vllm.logger import init_logger
@@ -640,6 +641,11 @@ class ParallelConfig:
         default_factory=FaultToleranceConfig
     )
     """The configurations for fault tolerance."""
+
+    network_parallel_config: NetworkParallelConfig = Field(
+        default_factory=NetworkParallelConfig
+    )
+    """The configuration for network parallelism."""
 
     @field_validator(
         "disable_nccl_for_dp_synchronization", "elastic_ep_max_dp_size", mode="wrap"
