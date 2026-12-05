@@ -8,7 +8,14 @@ from pathlib import Path
 from .backend import TorchBackend
 from .model_shard import DTYPES
 
-BACKENDS = {"torch": TorchBackend}
+
+def _mlx_backend(*args):
+    from .mlx_backend import MlxBackend
+
+    return MlxBackend(*args)
+
+
+BACKENDS = {"torch": TorchBackend, "mlx": _mlx_backend}
 
 
 def _layers(value: str) -> tuple[int, int]:
@@ -50,6 +57,12 @@ def main() -> None:
     parser.add_argument(
         "--listen", required=True, metavar="HOST:PORT", help="Worker listen address"
     )
+    parser.add_argument(
+        "--mlx-cache-limit-gb",
+        type=float,
+        metavar="GB",
+        help="Cap the MLX buffer cache to reduce unified memory pressure",
+    )
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument(
         "--host-device", metavar="HOST:PORT", help="Host return address"
@@ -58,6 +71,8 @@ def main() -> None:
         "--next-device", metavar="HOST:PORT", help="Next worker address"
     )
     args = parser.parse_args()
+    if args.mlx_cache_limit_gb is not None and args.backend != "mlx":
+        parser.error("--mlx-cache-limit-gb requires --backend mlx")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     from np_core import NPError, NPTransport, parse_address
 
@@ -67,6 +82,10 @@ def main() -> None:
         parse_address(args.listen, allow_ephemeral_port=True)
         address = args.next_device or args.host_device
         parse_address(address)
+        if args.mlx_cache_limit_gb is not None:
+            from .mlx_backend import mx
+
+            mx.set_cache_limit(int(args.mlx_cache_limit_gb * 2**30))
         backend = BACKENDS[args.backend](
             args.model, *args.np_local_layers, args.device, args.dtype
         )

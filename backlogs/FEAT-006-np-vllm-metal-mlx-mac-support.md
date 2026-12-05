@@ -1,13 +1,13 @@
 <!--
 TASK_ID: FEAT-006
-STATUS: IN_PROGRESS
+STATUS: BLOCKED
 SPEC_VERSION: 1
 ASSIGNEE: claude
 BASE_BRANCH: main
 WORK_BRANCH: feat/FEAT-006-np-vllm-metal-mlx-mac-support
-SPRINT_REPORT: none
-UPDATED_AT: 2026-12-06T04:04:22+07:00
-HANDOFF_NOTE: none
+SPRINT_REPORT: sprints/FEAT-006-claude.md
+UPDATED_AT: 2026-12-06T04:13:17+07:00
+HANDOFF_NOTE: Parts 1 and 3 (MLX backend, optional deps, benchmark) are done on WORK_BRANCH. Part 2 (vllm-metal NPManager hooks, metal_adapter, AC4) waits for FEAT-004 NPManager/NetworkParallelStage.
 -->
 
 # FEAT-006: Apple Silicon `vllm-metal` & MLX Backend Support for Mac
