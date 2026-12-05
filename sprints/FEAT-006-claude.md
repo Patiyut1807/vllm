@@ -65,3 +65,22 @@ All checks ran on Apple M4 with MLX 0.32.5 and PyTorch 2.15.
 - The branch merges `feat/FEAT-002-np-standalone-worker`, which includes
   FEAT-001, so it can run on its own. Refactoring FEAT-002's
   `backend.py`/`model_shard.py` may conflict with later FEAT-002 edits.
+
+## Integration follow-up
+
+- Merged all six features. Moved the worker's KV-clear logging into the
+  shared backend so both Torch and MLX expose cleanup to the loopback test.
+- Completed Part 2 with `forward_mlx`, an optional adapter over FEAT-004's
+  `NPManager` and `NetworkParallelStage`, and a runner integration guide.
+  Both directions preserve BF16 as bits in CPU wire tensors. A stock external
+  vLLM-Metal runner needs to call the adapter at the documented model boundary.
+- Disabled vLLM prefix caching in NP mode. Remote KV is request-scoped and
+  a host-only cache hit otherwise lets a new remote request skip its prefix.
+- The local config, partition, stage, and loopback suite returned `56 passed`.
+  The loopback test exercised a real vLLM CPU host with each standalone
+  backend, compared generated token IDs with an unsplit host, and observed
+  remote KV cleanup after normal completion and client disconnect.
+- The standalone MPS run returned `24 passed`. The locally installed
+  vLLM-Metal v0.34.0 `MetalPlatform` also loaded the NP config and imported
+  the adapter. Native Metal host serving and a physical CUDA-to-Mac link
+  remain unverified.

@@ -16,9 +16,10 @@ nn = pytest.importorskip("mlx.nn")
 from test_np_worker import tiny_model  # noqa: E402
 
 from np_core import NPTransport  # noqa: E402
+from np_core.mlx import to_mlx, to_torch  # noqa: E402
 from np_worker import mlx_backend  # noqa: E402
 from np_worker.backend import TorchBackend  # noqa: E402
-from np_worker.mlx_backend import MlxBackend, to_mlx, to_torch  # noqa: E402
+from np_worker.mlx_backend import MlxBackend  # noqa: E402
 from np_worker.server import serve  # noqa: E402
 
 

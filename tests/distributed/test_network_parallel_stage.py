@@ -42,6 +42,7 @@ from vllm.distributed.network_parallel import (
     maybe_build_np_stage,
     set_np_forward_context,
 )
+from vllm.distributed.network_parallel.metal_adapter import forward_mlx
 from vllm.forward_context import get_forward_context, set_forward_context
 from vllm.model_executor.layers.layernorm import RMSNorm
 from vllm.model_executor.models.llama import LlamaModel
@@ -461,6 +462,51 @@ def test_startup_health_check_ping() -> None:
     )
     with pytest.raises(RuntimeError, match="startup health check failed"):
         NPManager(bad_cfg, check_health=True)
+
+
+def test_mlx_host_exchanges_bfloat16_and_clears_request():
+    mx = pytest.importorskip("mlx.core")
+    from np_core.mlx import to_mlx, to_torch
+
+    host_addr = _free_loopback_addr()
+    worker = MockTCPWorker(
+        host_addr, lambda _header, hidden, residual: (hidden, residual)
+    )
+    try:
+        config = VllmConfig(
+            parallel_config=ParallelConfig(
+                network_parallel_config=NetworkParallelConfig(
+                    np_enable=True,
+                    np_local_layers="0:2",
+                    next_device=worker.listen_addr,
+                    host_device=host_addr,
+                )
+            )
+        )
+        manager = maybe_build_np_manager(config)
+        stage = maybe_build_np_stage(config)
+        assert manager is not None and stage is not None
+
+        bits = torch.tensor([[[1, -1], [127, -127]]], dtype=torch.int16)
+        hidden, residual = (to_mlx(t.view(torch.bfloat16)) for t in (bits, -bits))
+        with manager.bind_forward_context([], is_dummy_run=True):
+            out_h, out_r = forward_mlx(stage, hidden, residual, 0)
+        assert out_h is hidden and out_r is residual
+
+        with manager.bind_forward_context(["metal-request"]):
+            out_h, out_r = forward_mlx(stage, hidden, residual, 3)
+        assert out_r is not None
+        assert out_h.dtype == out_r.dtype == mx.bfloat16
+        assert torch.equal(to_torch(out_h).view(torch.int16), bits)
+        assert torch.equal(to_torch(out_r).view(torch.int16), -bits)
+
+        (header,) = worker.forward_headers
+        assert (header.seq_pos, header.seq_len) == (3, 2)
+        manager.on_requests_finished(["metal-request"])
+        assert worker.wait_for_clears(1) == [header.req_id]
+        assert worker.errors == []
+    finally:
+        worker.close()
 
 
 def test_manager_single_request_invariant_and_forward_context() -> None:

@@ -94,6 +94,12 @@ class NetworkParallelConfig:
                 "setting max_num_seqs=1."
             )
             vllm_config.scheduler_config.max_num_seqs = 1
+        if vllm_config.cache_config.enable_prefix_caching:
+            logger.warning(
+                "Disabling prefix caching for network parallelism because remote "
+                "workers cannot reuse KV cache across requests."
+            )
+            vllm_config.cache_config.enable_prefix_caching = False
 
     def compile_factors(self) -> CompileFactors:
         return get_compile_factors(self, {"next_device", "host_device"})

@@ -773,7 +773,14 @@ def test_network_parallel_engine_config():
     """NP flags reach the parallel config, force eager mode and one sequence
     per batch, and must leave at least one layer to the remote workers."""
     parser = EngineArgs.add_cli_args(FlexibleArgumentParser())
-    cli = ["--model", "facebook/opt-125m", "--max-num-seqs", "8", "--np-enable"]
+    cli = [
+        "--model",
+        "facebook/opt-125m",
+        "--max-num-seqs",
+        "8",
+        "--enable-prefix-caching",
+        "--np-enable",
+    ]
     for name, value in _NP_ARGS.items():
         cli += [f"--{name.replace('_', '-')}", value]
     args = parser.parse_args(cli)
@@ -783,6 +790,7 @@ def test_network_parallel_engine_config():
     assert config.model_config.enforce_eager
     assert config.compilation_config.cudagraph_mode == CUDAGraphMode.NONE
     assert config.scheduler_config.max_num_seqs == 1
+    assert not config.cache_config.enable_prefix_caching
 
     args.np_local_layers = "0:12"  # opt-125m has 12 layers
     with pytest.raises(ValueError, match="remote workers"):

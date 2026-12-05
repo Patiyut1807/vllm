@@ -65,8 +65,11 @@ def _wait_for_log(path, process, matches):
     )
 
 
-@pytest.fixture
-def worker(checkpoint: Path, tmp_path: Path):
+@pytest.fixture(params=["torch", "mlx"])
+def worker(checkpoint: Path, tmp_path: Path, request: pytest.FixtureRequest):
+    backend = request.param
+    if backend == "mlx":
+        pytest.importorskip("mlx.core")
     host_device = f"127.0.0.1:{get_open_port()}"
     logs = tmp_path / "np_worker.log"
     cmd = [
@@ -78,8 +81,10 @@ def worker(checkpoint: Path, tmp_path: Path):
         ),
         "--model",
         str(checkpoint),
+        "--backend",
+        backend,
         "--device",
-        "cpu",
+        "cpu" if backend == "torch" else "mps",
         "--dtype",
         "float32",
         "--np-local-layers",
@@ -124,7 +129,8 @@ def _check_clear(path, process, observed):
 
 
 def test_np_loopback_greedy_parity_and_kv_cleanup(checkpoint, worker):
-    prompts = ([3, 9, 7], [i % (VOCAB_SIZE - 3) + 3 for i in range(96)])
+    long_prompt = [i % (VOCAB_SIZE - 3) + 3 for i in range(96)]
+    prompts = ([3, 9, 7], long_prompt, long_prompt)
     args = Namespace(
         model=str(checkpoint), openai_only=False, seed=42, max_tokens=8, timeout=30.0
     )
@@ -134,7 +140,6 @@ def test_np_loopback_greedy_parity_and_kv_cleanup(checkpoint, worker):
         "1",
         "--max-model-len",
         "256",
-        "--no-enable-prefix-caching",
         "--dtype",
         "float32",
         "--generation-config",
@@ -160,6 +165,7 @@ def test_np_loopback_greedy_parity_and_kv_cleanup(checkpoint, worker):
     address, host_device, process, logs = worker
     np_args = [
         "--np-enable",
+        "--enable-prefix-caching",
         "--np-local-layers",
         f"0:{LAYERS // 2}",
         "--next-device",

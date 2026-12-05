@@ -7,7 +7,8 @@ worker returns activations to the host for normalization and generation.
 Use a vLLM build with the NP host stage and a checkout containing
 `np_core`, `np_worker`, and `scripts/np_validate.py`. The host commands below
 use a CUDA vLLM installation. An Apple Silicon host needs a
-`vllm-metal` build with the NP runner bridge. On a Mac worker, install
+`vllm-metal` runner that calls the [NP bridge](#integrate-a-vllm-metal-host).
+On a Mac worker, install
 PyTorch and safetensors for the [standalone Torch worker][worker].
 For a checkout with the optional MLX backend, install MLX in the worker
 environment and select `--backend mlx`.
@@ -161,6 +162,55 @@ python -m np_worker --model /models/llama-3.1-8b \
 To generate a chain with different memory budgets, repeat `--worker` in hop
 order in plan-split mode. Layer intervals have exclusive ends.
 
+## Integrate a vLLM-Metal host
+
+The NP bridge is available to downstream runners in
+`vllm.distributed.network_parallel.metal_adapter`. A stock vLLM-Metal runner
+needs explicit integration in its model load, forward and cleanup paths.
+The following contract applies to a single-rank MLX decoder-only host using
+the `MetalModelRunner` execution path. Keep the plugin's existing attention
+backend for local layers. See the [vLLM-Metal runner source][metal-runner].
+
+1. In the runner's model-load path, read `network_parallel_config` from
+   `vllm_config.parallel_config`. When enabled, load the embedding, the local
+   layer range, the final norm and the output head. Use the same local range
+   when enumerating layers for the plugin's attention and KV-cache setup.
+   After parallel state is ready, build the manager and stage once.
+
+   ```python
+   from vllm.distributed.network_parallel import (
+       maybe_build_np_manager,
+       maybe_build_np_stage,
+   )
+
+   np_manager = maybe_build_np_manager(vllm_config)
+   np_stage = maybe_build_np_stage(vllm_config)
+   ```
+
+2. Around each real forward in `MetalModelRunner.execute_model`, bind the
+   scheduled request ID. Pass the number of tokens already computed for that
+   request as `seq_pos`. Call the bridge inside the decoder after its last
+   local layer and before the final norm. MLX decoders that already fold their
+   local residual pass `None`. Apply the final norm and output head in the
+   existing model path.
+
+   ```python
+   from vllm.distributed.network_parallel.metal_adapter import forward_mlx
+
+   with np_manager.bind_forward_context([request_id]):
+       hidden, residual = forward_mlx(np_stage, hidden, residual, seq_pos)
+   norm_input = hidden if residual is None else hidden + residual
+   ```
+
+   Bind `is_dummy_run=True` for profiling and warmup. Transfer uses CPU wire
+   tensors between MLX and TCP and preserves BF16 bits.
+
+3. Call `np_manager.on_requests_finished(...)` with finished, aborted and
+   preempted request IDs before dispatching the next forward. Call
+   `np_manager.shutdown()` at worker shutdown. The manager and stage share
+   one connection. NP disables cross-request prefix caching so a newly bound
+   remote request starts with a complete prefix.
+
 ## Troubleshooting
 
 - If Ping fails, check the worker logs for checkpoint loading errors, confirm
@@ -169,7 +219,8 @@ order in plan-split mode. Layer intervals have exclusive ends.
   the host return listener and both directions of every chained connection.
 - Keep `--enforce-eager` and `--max-num-seqs 1` on NP hosts. For parity runs,
   use the same model revision, tokenizer, dtype, generation defaults, and
-  sequence limit on both servers. Disable prefix caching on both.
+  sequence limit on both servers. NP disables prefix caching automatically.
+  Use `--no-enable-prefix-caching` on the baseline for comparable latency.
 - If MPS falls back from BF16 to FP16, rounding can change greedy choices.
   Try matching FP16 on both sides. On a token mismatch, the parity tool shows
   the first differing position and the largest difference among shared
@@ -180,3 +231,4 @@ order in plan-split mode. Layer intervals have exclusive ends.
   incurs another network round trip.
 
 [worker]: ../features/network_parallel_worker.md
+[metal-runner]: https://github.com/vllm-project/vllm-metal/blob/v0.34.0/vllm_metal/v1/model_runner.py

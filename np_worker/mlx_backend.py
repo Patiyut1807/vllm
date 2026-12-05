@@ -5,7 +5,6 @@
 import logging
 from pathlib import Path
 
-import numpy as np
 import torch
 from torch import Tensor
 
@@ -18,30 +17,14 @@ except ImportError as exc:
         "with `uv pip install mlx`."
     ) from exc
 
+from np_core.mlx import MX_DTYPES, to_mlx, to_torch
+
 from .backend import LayerBackend
 from .decoder import RotaryEmbedding
 from .model_shard import load_config, shard_files
 
 logger = logging.getLogger(__name__)
-MX_DTYPES = {
-    torch.float16: mx.float16,
-    torch.bfloat16: mx.bfloat16,
-    torch.float32: mx.float32,
-}
 DTYPES = {str(t).removeprefix("torch."): m for t, m in MX_DTYPES.items()}
-
-
-def to_mlx(tensor: Tensor) -> mx.array:
-    if tensor.dtype == torch.bfloat16:
-        return mx.array(tensor.view(torch.int16).numpy()).view(mx.bfloat16)
-    return mx.array(tensor.numpy())
-
-
-def to_torch(array: mx.array, dtype: torch.dtype) -> Tensor:
-    array = array.astype(MX_DTYPES[dtype])
-    if dtype == torch.bfloat16:
-        return torch.from_numpy(np.array(array.view(mx.int16))).view(dtype)
-    return torch.from_numpy(np.array(array))
 
 
 class RMSNorm(nn.RMSNorm):
