@@ -3,7 +3,7 @@
 - **Assignee:** claude
 - **Base Branch:** main
 - **Work Branch:** feat/FEAT-006-np-vllm-metal-mlx-mac-support
-- **Completed At:** 2026-12-06T04:13:17+07:00 (Parts 1 and 3; Part 2 blocked)
+- **Completed At:** 2026-12-06T05:22:15+07:00 (Parts 1–3 complete; Part 2 finished in integration follow-up)
 
 ## Summary of Changes
 
@@ -53,11 +53,10 @@ All checks ran on Apple M4 with MLX 0.32.5 and PyTorch 2.15.
 
 ## Notes / Breaking Changes
 
-- **Part 2 (`vllm-metal` bridge) is blocked on FEAT-004.** `NPManager` and
-  `NetworkParallelStage` do not exist on any branch yet, so the hook contract,
-  `metal_adapter.py`, and acceptance criterion 4 are not implemented. The
-  FEAT-003 `NetworkParallelConfig` only forces eager mode and has no CUDA-only
-  check, so it does not reject `MetalPlatform`.
+- Part 2 (`vllm-metal` bridge) was initially blocked on FEAT-004 when this branch
+  was authored and was completed during integration (see below). The FEAT-003
+  `NetworkParallelConfig` only forces eager mode and has no CUDA-only check, so it
+  does not reject `MetalPlatform`.
 - No real checkpoint was available locally, so parity was only checked on tiny
   random models.
 - `vllm-metal` paged-attention kernels are not used. The backend always uses

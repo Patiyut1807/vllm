@@ -153,7 +153,13 @@ def test_np_loopback_greedy_parity_and_kv_cleanup(checkpoint, worker):
     ]
     if current_platform.is_cuda():
         serve_args += ["--attention-backend", "TRITON_ATTN"]
-    env = {"VLLM_CPU_KVCACHE_SPACE": "1", "OMP_NUM_THREADS": "2"}
+    venv_bin = str(Path(sys.executable).parent)
+    current_path = os.environ.get("PATH", "")
+    env = {
+        "PATH": f"{venv_bin}{os.pathsep}{current_path}" if current_path else venv_bin,
+        "VLLM_CPU_KVCACHE_SPACE": "1",
+        "OMP_NUM_THREADS": "2",
+    }
     if current_platform.is_cpu():
         env["TORCHDYNAMO_DISABLE"] = "1"
     with RemoteOpenAIServer(str(checkpoint), serve_args, env_dict=env) as server:
